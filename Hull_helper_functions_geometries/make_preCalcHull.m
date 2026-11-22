@@ -6,6 +6,8 @@ function make_preCalcHull(brifile, outfile, plotflag, z_down, bow_at_max_x)
 % CalculateHydrostatics). H < 0 = hull bottom below the water.
 % xB_ = x position of the centre of buoyancy, in the .bri x-coordinates
 % (must be the boat coordinates: origin at the stern, x forward).
+% The file also stores meta (mass, hull file, date, draft) so calc_hull can warn
+% when the table was made for another mass.
 
 if nargin < 3, plotflag = false; end
 if nargin < 4, z_down = true; end
@@ -52,6 +54,10 @@ fprintf('Hull read: %d sections, x = %.3f to %.3f m, max beam %.3f m, depth %.3f
 
 if max(x) - min(x) > 10
     warning('Hull longer than 10 m: is the .bri in mm?');
+end
+
+if abs(min(x)) > 0.05
+    warning('Hull starts at x = %.3f m, not at the stern (x = 0). xB_ must be in boat coordinates.', min(x));
 end
 
 if z_down && abs(ship.zkeel + boat.z_hull_bottom) > 0.05
@@ -109,7 +115,8 @@ for i = 1:nH
     R_(i,:) = Rf + Rr;
 end
 
-save(outfile, 'R_', 'V_', 'xB_', 'H_', 'VS_');
+meta = struct('mass', m, 'brifile', brifile, 'date', datestr(now), 'draft', d0);
+save(outfile, 'R_', 'V_', 'xB_', 'H_', 'VS_', 'meta');
 
 fprintf('Mass %.1f kg -> draft %.3f m, LWL %.3f m, BWL %.3f m\n', m, d0, full.Lwl, full.Bwl);
 fprintf('Swet %.3f m2, Awp %.3f m2, Cp %.3f, Cm %.3f, LCB/LWL %.3f, xB %.3f m\n', ...
