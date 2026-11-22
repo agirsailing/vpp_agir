@@ -1,10 +1,12 @@
 function [X,iter,FLAG,FM] = solve_Newton(X0,env,moth,TWS,TWA)
+% Newton solver with a finite-difference Jacobian, step limits and backtracking.
+% State X = [VS; heave; heel; pitch; leeway; s; x_crew] (see calc_residuals_Newton).
 % FLAG: 0 ok, 1 max iterations, 2 NaN/Inf, 4 no step reduces the residuals
 
 iter = 0;
 FLAG = 0;
-dX   = [1e-3; 1e-3; 1e-4; 1e-4; 1e-4; 1e-3; 1e-3];
-tolR = [1; 1; 1; 2; 1e-3; 1e-3; 1e-3];
+dX   = [1e-3; 1e-3; 1e-4; 1e-4; 1e-4; 1e-3; 1e-3];                 % finite-difference steps
+tolR = [1; 1; 1; 2; 1e-3; 1e-3; 1e-3];                              % convergence tolerances
 max_step = [0.3; 0.02; deg2rad(1); deg2rad(0.5); deg2rad(0.5); 0.2; 0.1];
 
 X = X0;
@@ -26,22 +28,29 @@ while FLAG == 0
     end
     if any(~isfinite(J(:))), FLAG = 2; break; end
 
-    % Newton step, scaled as a whole so no component exceeds its limit
+    % Newton step, scaled as a whole so that no component exceeds its limit
+    warning('off', 'MATLAB:singularMatrix');
     step = J \ R;
-    s = min(1, min(max_step ./ max(abs(step), eps)));
-    step = s*step;
+    warning('on', 'MATLAB:singularMatrix');
+    if any(~isfinite(step))                    % singular matrix
+        FLAG = 2;
+        break;
+    end
+
+    scale = min(1, min(max_step ./ max(abs(step), eps)));
+    step  = scale*step;
 
     % Backtracking: halve the step until the scaled residual norm decreases
     f0 = norm(R ./ tolR);
     t = 1; accepted = false;
     for m = 1:8
         Xn = X - t*step;
-        % Ensure state stays in physical limits during line search
+        % Keep the state inside physical limits during the line search
         Xn(1) = max(Xn(1), 0.5);
-        Xn(2) = min(Xn(2), moth.mv_span + 0.155);
+        Xn(2) = min(max(Xn(2), 0.05), moth.mv_span + 0.155);   % foil stays in the water, hull at most 0.155 m deep
         Xn(3) = min(max(Xn(3), deg2rad(-40)), deg2rad(40));
         Xn(4) = min(max(Xn(4), deg2rad(-15)), deg2rad(15));
-        Xn(6) = min(max(Xn(6), -1), 2);
+        Xn(6) = min(max(Xn(6), moth.s_min), moth.s_max);
         Xn(7) = min(max(Xn(7), moth.wing_x_pos), moth.wing_x_pos + moth.wing_length);
         [Rn,~] = calc_residuals_Newton(Xn, env, moth, TWS, TWA);
         if all(isfinite(Rn)) && norm(Rn ./ tolR) < f0
@@ -52,9 +61,7 @@ while FLAG == 0
     if ~accepted, FLAG = 4; break; end
 
     X = Xn; R = Rn;
-    % fprintf('%3d  f=%.3g  X=%s\n', iter, norm(R./tolR), mat2str(X',3));  % uncomment to debug
 end
 
 [~,FM] = calc_residuals_Newton(X, env, moth, TWS, TWA);
-%fprintf('%3d f=%.3g X=%s R=%s\n', iter, norm(R./tolR), mat2str(X',3), mat2str(R',3));
 end
