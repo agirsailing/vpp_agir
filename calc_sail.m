@@ -1,108 +1,102 @@
-   function [FA, CEA, alfa_vec, trim, C] = calc_sail(moth, env, alpha_sail, VS, tws, twa, phi, theta)
-% CALC_SAIL  Aerodynamic sail force in the boat reference frame.
+function [FA, CEA, alfa_vec, trim, C] = calc_sail(moth, env, alpha_sail, VS, tws, twa, phi, theta)
+% CALC_SAIL  Aerodynamic force of the sail.
 %
-%   [FA, CEA, alfa_vec] = calc_sail(moth, env, tw, VS, tws, twa, phi, theta)
+%   [FA, CEA, alfa_vec, trim, C] = calc_sail(moth, env, alpha_sail, VS, tws, twa, phi, theta)
 %
 % INPUTS
-%   moth  [struct] boat/rig geometry, from get_boat_params()
-%   env   [struct] environment (air density, wind), from get_env_params()
-%   alpha_sail    [rad]    sail angle
-%   VS    [m/s]    boat speed
-%   tws   [m/s]    true wind speed
-%   twa   [rad]    true wind angle (0 = dead upwind)
-%   phi   [rad]    heel angle, positive = heeling to leeward   (optional, default 0)
-%   theta [rad]    pitch angle, positive = bow up              (optional, default 0)
+%   moth       struct from get_boat_params()
+%   env        struct from get_env_params()
+%   alpha_sail [rad]   wanted sail angle of attack (from get_controls), >= 0
+%   VS         [m/s]   boat speed
+%   tws        [m/s]   true wind speed AT THE SAIL (no wind gradient is modelled)
+%   twa        [rad]   true wind angle (0 = dead upwind). twa > 0: wind from port, twa < 0: wind from starboard
+%   phi        [rad]   heel angle, positive = starboard down (default 0)
+%   theta      [rad]   pitch angle, positive = bow up (default 0)
 %
 % OUTPUTS
-%   FA       [N]   3x1 force in boat axes [F_D; F_SF; F_vert]
-%                  (x fwd, y stbd, z down -- matches get_boat_params.m convention)
-%   CEA      [m]   height of the sail centre of effort above the deck (+up)
-%   alfa_vec [rad] angle of attack used in the CL/CD model (currently a
-%                  single mean value -- kept as a "vec" so this can be
-%                  extended to a spanwise strip-theory loop later)
+%   FA        [N]   force [Fx; Fy; Fz] in earth-aligned axes (x forward, y starboard, z DOWN).
+%                   The side force pushes to leeward (Fy > 0 for wind from port).
+%   CEA       [m]   height of the sail centre of effort above the deck (+ up). Not used by the VPP.
+%   alfa_vec  [rad] angle of attack the sail really gets (after the boom limits), 0..pi
+%   trim      [rad] boom angle from the centreline, + = boom to STARBOARD (leeward for wind from port).
+%                   Always on the leeward side, |trim| between moth.trim_min and moth.trim_max.
+%   C         [CL; CD; awa]  lift and drag coefficient and apparent wind angle [rad]
 %
-% NOTES / THINGS YOU STILL NEED TO CONFIRM OR TUNE
-%   - moth.length_sail is NaN in get_boat_params.m (which you said can't be
-%     edited), so the caller MUST set an assumed sail span, e.g.
-%         moth.length_sail = 3.5;   % [m] <-- replace with the real rig span
-%     before calling this function, otherwise it errors out on purpose
-%     rather than silently returning NaN.
-%   - e0 (span efficiency), flat (flattening) and CD0 (parasitic drag)
-%     below are placeholders -- tune them to your sail's real polars.
-%   - The angle-of-attack model (alpha = awa_eff - tw/2) is a crude
-%     "average station" stand-in for a proper strip-theory integration
-%     over the twisted span. Good enough for a first pass, not for a
-%     final VPP.
-%   - asin() in the velocity triangle only returns the right AWA up to
-%     90 deg; see the commented atan2 alternative below if you need to
-%     run downwind cases (broad TWA).
+% MODEL
+%   - Effective wind in the heeled and pitched sail plane (Hansen; Bogle eq. 34-35).
+%   - Boom: on the leeward side, from trim_min (cannot be sheeted in further) to trim_max
+%     (+-90 deg, like a normal boat). When the wind comes from aft the boom stops at trim_max and the
+%     sail gets a large angle of attack: alpha = |awa_eff| - trim_max, up to 90 deg dead downwind.
+%   - Attached flow (alpha below the stall): CL linear in alpha up to CLmax_sail, CD = CD0 + induced drag.
+%   - Separated flow (wind from aft): flat plate, the force is normal to the sail,
+%         CN = sail_CN90*sin(alpha),  CL = CN*cos(alpha),  CD = CD0 + CN*sin(alpha)
+%     so at alpha = 90 deg (dead downwind, boom at 90) there is no lift and CD = CD0 + sail_CN90.
+%   - Between the stall angle alpha_s = CLmax_sail/CLa and alpha_s + sail_stall_width the two models are
+%     blended smoothly (cosine weight), so the forces have no jump for the Newton solver.
+%     Below alpha_s the result is exactly the attached-flow model (all upwind and reaching points).
+%   - e0, CD0, sail_CN90 and sail_stall_width are estimates: TUNE them.
 
 if nargin < 7 || isempty(phi),   phi   = 0; end
 if nargin < 8 || isempty(theta), theta = 0; end
 
-%% 1) Apparent wind from the velocity triangle (horizontal boat plane)
+%% 1) Apparent wind from the velocity triangle (horizontal plane)
 aws = sqrt(tws^2 + VS^2 - 2*tws*VS*cos(pi - twa));   % [m/s]
-awa = atan2(tws * sin(twa), tws * cos(twa) + VS);    % [rad] -- valid for all angles
+awa = atan2(tws * sin(twa), tws * cos(twa) + VS);    % [rad] -pi..pi, + = from port
 
-%% 2) Effective wind seen by the (heeled, pitched) rig -- eq. (34)-(35)
-% awa_eff = atan( (tan(awa)*cos(phi) - sin(theta)*sin(phi)) / cos(theta) );
-% V_eff   = aws * sqrt( (sin(awa)*cos(phi) - cos(awa)*sin(phi)*sin(theta))^2 ...
-%                      + cos(awa)^2 * cos(theta)^2 );
+%% 2) Effective wind in the heeled and pitched sail plane
 num = sin(awa)*cos(phi) - cos(awa)*sin(phi)*sin(theta);
 den = cos(awa)*cos(theta);
-awa_eff = atan2(num, den);
+awa_eff = atan2(num, den);                            % [rad] -pi..pi
 V_eff   = aws*hypot(num, den);
 
-%% 3) Angle of attack and aero coefficients (evaluated with the EFFECTIVE wind)
-alpha    = alpha_sail;          % same AoA over the whole sail
+side = sign(awa_eff);                                 % +1 wind from port (boom to starboard), -1 from starboard
+if side == 0, side = 1; end                           % dead upwind: pick a side
+b    = abs(awa_eff);                                  % [rad] apparent wind angle on the leeward tack, 0..pi
+
+%% 3) Boom angle and angle of attack (boom always on the leeward side, trim_min .. trim_max)
+trim_abs = b - alpha_sail;                                        % wanted boom angle
+trim_abs = min(max(trim_abs, moth.trim_min), moth.trim_max);      % sheeted in to trim_min, out to trim_max
+alpha    = max(b - trim_abs, 0);                                  % [rad] angle of attack the sail really gets
+trim     = side*trim_abs;
 alfa_vec = alpha;
-trim     = awa_eff - alpha;     % [rad] implied boom angle
 
-rho_air = env.air.rho;                 % [kg/m^3]
-q_eff   = 0.5 * rho_air * V_eff^2;     % [Pa]
+%% 4) Lift and drag coefficients
+A   = moth.S_sail;                     % [m^2]
+AR  = moth.b_sail^2 / A;               % [-]
+a0  = 2*pi;                            % [1/rad] thin-aerofoil 2D lift slope
+e0  = 0.85;                            % [-] span efficiency  -- TUNE
+CD0 = 0.008;                           % [-] parasitic drag   -- TUNE
+CLa = a0 / (1 + a0/(pi*e0*AR));        % [1/rad] 3D lift slope
 
-A = moth.S_sail;                       % [m^2]
-if isnan(moth.b_sail)
-    error(['moth.length_sail (sail span) is NaN -- get_boat_params.m does not ' ...
-           'set it. Assign an assumed span to moth.length_sail before calling ' ...
-           'calc_sail, e.g. moth.length_sail = 3.5; %% [m]']);
-end
-AR = moth.b_sail^2 / A;                % [-]
+% attached flow
+CL_att = min(CLa*alpha, moth.CLmax_sail);
+CD_att = CD0 + CL_att^2/(pi*e0*AR);
 
-a0   = 2*pi;                           % [1/rad] thin-aerofoil 2D lift slope
-e0   = 0.85;                           % [-] span efficiency  -- TUNE
-flat = 1.0;                            % [-] flattening (1 = full power) -- TUNE
-CLa  = a0 / (1 + a0/(pi*e0*AR));       % [1/rad] 3D lift slope
-CL   = flat * CLa * alpha;             % [-]
-if ~isnan(moth.CLmax_sail)
-    CL = min(CL, moth.CLmax_sail);     % crude stall cap
-end
-CD0  = 0.008;                          % [-] parasitic drag -- TUNE
-CDi  = CL^2 / (pi*e0*AR);              % [-] induced drag
-CD   = CD0 + CDi;                      % [-]
+% flat plate (separated flow)
+CN    = moth.sail_CN90*sin(alpha);     % [-] normal force coefficient
+CL_fp = CN*cos(alpha);
+CD_fp = CD0 + CN*sin(alpha);
 
-L = q_eff * A * CL;                    % [N] lift, perpendicular to apparent wind
-D = q_eff * A * CD;                    % [N] drag, along apparent wind
+% blend: 0 below the stall angle, 1 above alpha_s + stall width (smooth cosine step)
+alpha_s = moth.CLmax_sail/CLa;                                   % [rad] stall angle of the linear model
+t = min(max((alpha - alpha_s)/moth.sail_stall_width, 0), 1);
+w = 0.5 - 0.5*cos(pi*t);                                         % [-] weight of the flat plate
+CL = (1 - w)*CL_att + w*CL_fp;
+CD = (1 - w)*CD_att + w*CD_fp;
 
-%% 4) Resolve into boat axes
-% Standard VPP decomposition (matches F_D / F_SF in your diagram):
-% rotate lift/drag by the ACTUAL (not effective) AWA to land in the
-% horizontal boat x-y plane.
-F_D  = L*sin(awa) - D*cos(awa);        % [N] driving force, +fwd
-F_SF = L*cos(awa) + D*sin(awa);        % [N] side (heeling) force, + to leeward
+q_eff = 0.5 * env.air.rho * V_eff^2;   % [Pa]
+L = q_eff * A * CL;                    % [N] lift, perpendicular to the effective wind
+D = q_eff * A * CD;                    % [N] drag, along the effective wind
 
-% % Heel and pitch tilt that horizontal-plane force out of the x-y plane.
-% R_heel  = [1 0 0; 0 cos(phi) -sin(phi); 0 sin(phi) cos(phi)];
-% R_pitch = [cos(theta) 0 sin(theta); 0 1 0; -sin(theta) 0 cos(theta)];
-% FA = R_pitch * R_heel * [F_D; F_SF; 0];
+%% 5) Resolve in the heeled boat plane (x forward, y starboard), then tilt into earth-aligned axes
+F_D  = L*sin(b) - D*cos(b);            % [N] driving force, + forward (wind from aft: drag drives the boat)
+F_SF = L*cos(b) + D*sin(b);            % [N] side force, + to leeward
+
 R_heel  = [1 0 0; 0 cos(phi) -sin(phi); 0 sin(phi) cos(phi)];
 R_pitch = [cos(theta) 0 sin(theta); 0 1 0; -sin(theta) 0 cos(theta)];
-FA = R_pitch * R_heel * [F_D; F_SF; 0];
-% FA = [F_D; F_SF; 0];
+FA = R_pitch * R_heel * [F_D; side*F_SF; 0];
 
-%% 5) Centre of effort
-CEA = -moth.z_CE_sail;                 % [m] height above deck (z is +down in moth frame)
-
-C = [CL;CD;awa];
+CEA = -moth.z_CE_sail;                 % [m] height above deck (z is + down)
+C   = [CL; CD; awa];
 
 end
