@@ -1,7 +1,9 @@
 function [R, V, xB] = calc_hull(VS, H, hulldata)
 % Resistance, displaced volume and centre of buoyancy of the hull,
 % interpolated from the table made by make_preCalcHull.
-% H = 0 hull out of the water, H < 0 immersed.
+%
+% H is the height of the hull bottom above the water (positive UP):
+%   H >= 0 hull out of the water, H < 0 immersed.
 % H below the deepest table row is clamped to that row (never returns 0).
 %
 % The table is loaded once and kept in memory (persistent). If you
@@ -14,27 +16,31 @@ function [R, V, xB] = calc_hull(VS, H, hulldata)
 
 persistent tab file
 
-if isempty(tab) || ~strcmp(file, hulldata.preCalc)      % First call or new file
-    d = load(hulldata.preCalc);                         % R_ (rows H_, columns VS_), V_, xB_, H_, VS_
+if isempty(tab) || ~strcmp(file, hulldata.preCalc)      % first call or new file
+    d = load(hulldata.preCalc);                         % R_ (rows H_, columns VS_), V_, xB_, H_, VS_, meta
     tab.R    = griddedInterpolant({d.H_, d.VS_}, d.R_, 'linear', 'linear');
     tab.V    = griddedInterpolant(d.H_, d.V_, 'linear');
     tab.xB   = griddedInterpolant(d.H_, d.xB_, 'linear');
     tab.Hmin = d.H_(1);
     file = hulldata.preCalc;
+    if isfield(d, 'meta') && abs(d.meta.mass - hulldata.m_tot) > 0.5
+        warning('calc_hull:mass', ['The hull table was made for %.1f kg but the boat is %.1f kg. ' ...
+            'Run make_preCalcHull again.'], d.meta.mass, hulldata.m_tot);
+    end
 end
 
-if H >= 0                       % Hull out of the water
+if H >= 0                       % hull out of the water
     R = 0; V = 0; xB = 0;
     return
 end
 
-if H < tab.Hmin                 % Deeper than the table: clamp, do not drop to zero
+if H < tab.Hmin                 % deeper than the table: clamp, do not drop to zero
     warning('calc_hull:clamped', ...
         'H = %.3f m is below the table limit %.3f m, clamped.', H, tab.Hmin);
     H = tab.Hmin;
 end
 
-R  = max(tab.R(H, VS), 0);      % Linear extrapolation in VS, can go negative at low VS
+R  = max(tab.R(H, VS), 0);      % linear extrapolation in VS, can go negative at low VS
 V  = max(tab.V(H), 0);
 xB = tab.xB(H);
 end
