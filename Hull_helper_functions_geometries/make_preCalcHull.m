@@ -10,7 +10,7 @@ function make_preCalcHull(brifile, outfile, plotflag, z_down, bow_at_max_x)
 % when the table was made for another mass.
 
 if nargin < 3, plotflag = false; end
-if nargin < 4, z_down = true; end
+if nargin < 4, z_down = false; end
 if nargin < 5, bow_at_max_x = true; end
 
 thisDir = fileparts(mfilename('fullpath'));
