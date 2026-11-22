@@ -1,59 +1,48 @@
-function [Fbody_N, out] = wings(VairRelBoat_body_mps, moth, env)
-%WINGAERORESISTANCE Simple aerodynamic resistance of the Moth wings.
+function [Fbody_N, out] = calc_wings(VairRelBoat_body_mps, moth, env)
+%CALC_WINGS  Air drag of everything except the sail: wingbars plus a body term.
 %
-% Coordinate system:
-%   +x forward, +y starboard, +z downward.
+% Axes: +x forward, +y starboard, +z down.
 %
-% Input:
-%   VairRelBoat_body_mps : Air velocity relative to boat [3 x N], m/s
-%   moth                 : Structure from get_boat_params()
-%   env                  : Structure from get_env_params()
+% Input
+%   VairRelBoat_body_mps : velocity of the air relative to the boat [3 x N], m/s
+%                          (x < 0 when the air comes from ahead, y > 0 when it moves towards starboard)
+%   moth, env            : structs from get_boat_params() and get_env_params()
 %
-% Output:
-%   Fbody_N : Aerodynamic force [3 x N], N
-%   out     : Useful intermediate results
+% Output
+%   Fbody_N : aerodynamic force on the boat [3 x N], N (along the air flow)
+%   out     : intermediate results
 %
-% Model:
-%   D = 0.5 * rho * V^2 * CD * S
-%
-% Source:
-%   NASA "Drag Equation"
-%   https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/
+% Model
+%   D = 0.5*rho*V^2 * ( CD*S_wings*crossflow + CdA_body )
+%   - wingbars run along y, only the flow perpendicular to the bars (x and z components) gives drag
+%   - CdA_body is a constant drag area for the sailor, hull and hardware (Beaver Table 3)
+%   Source: NASA "Drag Equation" https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/
 
-    % Wing reference area and drag coefficient.
-    S  = moth.S_wings_m2;
-    CD = moth.wings_CD;
+    S        = moth.S_wings_m2;
+    CD       = moth.wings_CD;
+    CdA_body = moth.CdA_body;
 
-    if isnan(S) || isnan(CD)
-        error('Set moth.windage.S and CD for the wings.');
+    if isnan(S) || isnan(CD) || isnan(CdA_body)
+        error('Set moth.S_wings_m2, moth.wings_CD and moth.CdA_body in get_boat_params.');
     end
 
-    % Air speed.
+    % Air speed and direction of the flow
     speed_mps = sqrt(sum(VairRelBoat_body_mps.^2, 1));
-
-    % Unit vector in the airflow direction.
     flowDirection = zeros(size(VairRelBoat_body_mps));
     moving = speed_mps > 0;
-
     flowDirection(:, moving) = VairRelBoat_body_mps(:, moving) ./ speed_mps(moving);
 
-   % Dynamic pressure
+    % Dynamic pressure
     q_Pa = 0.5 .* env.air.rho .* speed_mps.^2;
 
-    % Wingbars run along the y-axis.
-    % Only airflow perpendicular to the bars produces cross-flow drag.
-    crossFlowFactor = sqrt( flowDirection(1,:).^2 + flowDirection(3,:).^2);
-
-    % Direction-dependent projected wingbar area
+    % Wingbars: only airflow perpendicular to the bars produces cross-flow drag
+    crossFlowFactor  = sqrt(flowDirection(1,:).^2 + flowDirection(3,:).^2);
     projectedArea_m2 = S .* crossFlowFactor;
 
-    % Wing drag
-    drag_N = q_Pa .* CD .* projectedArea_m2;
+    % Total drag, along the flow
+    drag_N  = q_Pa .* (CD .* projectedArea_m2 + CdA_body);
+    Fbody_N = flowDirection .* drag_N;
 
-    % Aerodynamic force vector.
-    Fbody_N = (flowDirection .* drag_N);
-
-    % Additional outputs.
     out.speed_mps = speed_mps;
     out.dynamicPressure_Pa = q_Pa;
     out.drag_N = drag_N;
