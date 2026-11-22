@@ -1,19 +1,20 @@
 function [y_crew, alpha_sail] = get_controls(s, moth)
-% converts the controlvariable s into where the sailor sits sideways
-% (y_crew) and how far the sail is eased (alpha_sail).
-% Example: s=0.5 puts crew halfway out with the sail at full power
-%          s=1.5 has crew fully hiked with the sail halfway between min and
-%                max sail angle
+% Converts the control variable s into where the sailor sits sideways (y_crew)
+% and the sail angle of attack (alpha_sail).
+%
+%   s_min .. 1 : hiking.     s = 0 sailor on the centreline, s = 1 fully hiked to windward
+%   1 .. 2     : depowering. s = 1 sail at full power (alpha_sail_max),
+%                            s = 2 sail fully eased (alpha_sail_min)
+% Example: s = 0.5 puts the sailor halfway out with the sail at full power,
+%          s = 1.5 has the sailor fully hiked and the sail halfway between max and min.
 
-s1 = min(max(s,-1),1);   % hiking fraction
-s2 = min(max(s-1,0),1); % sail depowering fraction
+s1 = min(max(s, moth.s_min), 1);   % hiking fraction
+s2 = min(max(s - 1, 0), 1);        % depowering fraction
 
-% linear interpolation between centreline position (0) and the full-hike
-% position
+% linear interpolation between the centreline and the full-hike position
 y_crew     = moth.y_crew_mid + s1*(moth.y_crew_foiling - moth.y_crew_mid);
 
-% interpolates 
+% linear interpolation between full power and fully eased
 alpha_sail = moth.alpha_sail_max - s2*(moth.alpha_sail_max - moth.alpha_sail_min);
-
 
 end
