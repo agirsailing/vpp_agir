@@ -6,7 +6,6 @@ For a given true wind speed (TWS) and true wind angle (TWA), the VPP finds the s
 
 The model is quasi-static: there is no time, no waves and no manoeuvres. It finds one steady state per wind condition.
 
-> **New to the project?** Read this file top to bottom once (about 30 minutes), then run `Main.m`, then follow the [reading order](#where-to-start-reading-the-code). Read [`CONVENTIONS.md`](CONVENTIONS.md) before you touch any sign.
 
 ---
 
@@ -32,13 +31,12 @@ The model is quasi-static: there is no time, no waves and no manoeuvres. It find
 
 ## Quick start
 
-**Requirements:** MATLAB **R2022a or newer**. No toolboxes are needed. (GNU Octave is not supported: it lacks `readtable`, `griddedInterpolant`, `polarplot` and `tiledlayout`.)
-
+**Requirements:** MATLAB **R2022a or newer**. No toolboxes are needed.
 ```bash
 git clone https://github.com/agirsailing/vpp_agir.git
 ```
 
-1. Open MATLAB and run `Main.m` (open it and press F5, or type `run('path/to/vpp_agir/Main.m')`). You can start from any current folder.
+1. Open MATLAB and run `Main.m` (type `run('path/to/vpp_agir/Main.m')`). You can start from any current folder.
 2. The command window prints one line per wind condition, for example:
    ```
    Wind speed: 10 kn (5.14 m/s)
@@ -48,16 +46,13 @@ git clone https://github.com/agirsailing/vpp_agir.git
    ```
 3. Five kinds of figures open (see [Outputs](#outputs)), and the results are saved to `results/vpp_<date>.mat`.
 
-The default sweep has 3 wind speeds × 37 angles = 111 points and takes a few minutes. Use fewer points while you are developing. Change the sweep at the top of `Main.m`:
+Change the sweep at the top of `Main.m`:
 
 ```matlab
 TWS_kn_vec = [4 10 16];   % [kn] true wind speeds. Full sweep: 4:4:24
 TWA_vec    = 0:5:180;     % [deg] true wind angles
 speed_unit = 'kn';        % 'kn' or 'm/s' for printout and plots
 ```
-
-A warning about `DATA_main_foil.csv` is printed every run. This is expected and is a [known limitation](#known-limitations-and-open-work).
-
 ---
 
 ## Repository layout
@@ -67,8 +62,6 @@ vpp_agir/
 ├── Main.m                  ← START HERE: wind sweep → solve → collect → save → plot
 ├── setup_paths.m           adds the folders below to the MATLAB path
 ├── README.md               this file
-├── CONVENTIONS.md          axes and sign conventions (read before changing signs!)
-├── CHANGELOG.md            what changed and why, newest first
 │
 ├── config/                 EVERYTHING YOU NORMALLY CHANGE
 │   ├── get_boat_params.m   all boat dimensions, masses, foil/sail data, tuning values
@@ -224,15 +217,49 @@ Horizontal foil (Eppler 393 with flap) and vertical strut.
 
 ---
 
-## Coordinate system and units
+## Coordinate system and sign conventions
 
-Full details are in **[`CONVENTIONS.md`](CONVENTIONS.md)**. The short version:
+Read this before you change any sign.
 
-* **Origin:** top of the transom (stern, deck level). **x forward, y starboard, z DOWN.** Everything above the deck has negative z.
-* **Wind from port** is the standard case (TWA > 0). The sailor hikes to port (negative y), heel to windward is negative, and leeward drift is negative leeway.
-* **Inside the code everything is SI, and angles are in radians.** Knots and degrees are used only for input in `Main.m` and in printouts and plots. Every parameter has its unit in a comment: keep it that way.
+### Axes
 
----
+* **Origin:** top of the transom (stern of the hull, deck level).
+* **x forward, y starboard, z DOWN.** The deck is at z = 0, so everything above the deck has a negative z
+  (sail centre of effort, sailor CG, boat CG). The hull bottom is at `z = moth.hull.z_bottom` (≈ 0.32 m) and
+  the main foil at `z = hull.z_bottom + main_strut.span`.
+* Forces and moments are expressed in **earth-aligned axes** (x along the boat's heading, horizontal; z vertical, down).
+  Body-fixed points are rotated into these axes with `R_boat2earth = R_pitch * R_heel`.
+* **Moments are taken about the boat-only CG** (`moth.mass.r_cg`). The sailor is a separate weight force at
+  `(x_crew, y_crew, moth.crew.z)`.
+* **Wind from port** is the standard case (TWA > 0). The sailor hikes to port (negative y), heel to windward is
+  negative, and leeward drift is negative leeway.
+
+### Signs of the state and related quantities
+
+| Quantity | Positive means | Note |
+|---|---|---|
+| heave (state 2) | main foil deeper below the free surface (down) | |
+| H_hull = main_strut.span - heave | hull bottom ABOVE the water (up) | negative = hull immersed. The only z-up quantity |
+| heel (state 3) | starboard down | Mx > 0 heels to starboard. Wind from port: heel to windward is NEGATIVE |
+| pitch (state 4) | bow up | My > 0 raises the bow. Also the main foil angle of attack (rigid mount) |
+| leeway (state 5) | heading rotated to starboard of the track = drift to PORT | wind from port: leeward drift = NEGATIVE leeway, TWA_eff = TWA - leeway |
+| s (state 6) | 0..1 hiking (crew y), 1..2 depowering (sail angle) | see `get_controls.m` |
+| x_crew (state 7) | sailor further forward | limited to the wingbars |
+| TWA | wind from port | 0 = head to wind, 180 deg = dead downwind |
+| main foil flap `delta` (code) | MORE lift | the E393 XFOIL table uses the opposite sign: `table flap = flap_sign*delta`, `flap_sign = -1` |
+| sail trim | boom to starboard | always on the leeward side |
+| y_crew | sailor to starboard | wind from port: hiking gives NEGATIVE y |
+
+### Rudder waterline
+
+`z_wl` is the waterline in the rudder panel frame (z down from the top of the rudder vertical). A panel point is
+wet when `Z > z_wl`. It includes the pitch: bow-up pitch lowers the stern, so the rudder gets deeper.
+
+### Units
+
+SI everywhere inside the code (m, s, kg, N, rad). Knots and degrees only appear at the input in `Main.m` and in
+printouts and plots. Put the unit in a comment next to every parameter, and keep it that way.
+
 
 ## Parameters: describing the boat
 
