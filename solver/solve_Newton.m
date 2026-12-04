@@ -1,7 +1,13 @@
 function [X,iter,FLAG,FM] = solve_Newton(X0,env,moth,TWS,TWA)
+% SOLVE_NEWTON  Find the state X where all 7 residuals of calc_residuals_Newton are zero.
+%
+%   [X, iter, FLAG, FM] = solve_Newton(X0, env, moth, TWS, TWA)
+%
 % Newton solver with a finite-difference Jacobian, step limits and backtracking.
 % State X = [VS; heave; heel; pitch; leeway; s; x_crew] (see calc_residuals_Newton).
-% FLAG: 0 ok, 1 max iterations, 2 NaN/Inf, 4 no step reduces the residuals
+% Converged when every |residual| is below tolR (1 N, 1 N, 1 Nm, 2 Nm, 1e-3, 1e-3, 1e-3).
+% FLAG: 0 ok, 1 max iterations, 2 NaN/Inf or singular Jacobian, 4 no step reduces the residuals
+% FM:   force/moment breakdown at the final X (also when FLAG ~= 0)
 
 iter = 0;
 FLAG = 0;
@@ -47,7 +53,7 @@ while FLAG == 0
         Xn = X - t*step;
         % Keep the state inside physical limits during the line search
         Xn(1) = max(Xn(1), 0.5);
-        Xn(2) = min(max(Xn(2), 0.05), moth.main_strut.span + 0.155);   % foil stays in the water, hull at most 0.155 m deep
+        Xn(2) = min(max(Xn(2), 0.05), moth.main_strut.span + 0.155);   % foil stays in the water, hull at most 0.155 m deep (hull table limit).
         Xn(3) = min(max(Xn(3), deg2rad(-40)), deg2rad(40));
         Xn(4) = min(max(Xn(4), deg2rad(-15)), deg2rad(15));
         Xn(6) = min(max(Xn(6), moth.control.s_min), moth.control.s_max);

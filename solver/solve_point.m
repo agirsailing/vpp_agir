@@ -65,6 +65,6 @@ function ok = is_valid(X, flag, moth)
 % A solution counts when the solver converged and the state is sensible
 ok = flag == 0 && all(isfinite(X)) ...
      && X(1) >= 1 ...                          % boat speed [m/s]
-     && (moth.main_strut.span - X(2)) >= -0.16 ...     % hull not deeper than the hull table allows
+     && (moth.main_strut.span - X(2)) >= -0.16 ...     % hull not deeper than the hull table
      && abs(X(5)) <= deg2rad(8);               % leeway
 end

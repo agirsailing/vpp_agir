@@ -2,7 +2,7 @@ function [Ywet,Zwet] = cut_wet_sections(Y,Z,H)
 % Keep only the wet part of a foil.
 %   Y, Z : foil section coordinates in the hull frame (z DOWN from the hull bottom)
 %   H    : z of the waterline in the same frame (= hull clearance, + when the hull is above the water)
-% A point is wet when Z > H. Needs line_X_line (Helper_functions).
+% A point is wet when Z > H. Needs line_X_line (utils/).
 %
 % Note: the waterline is horizontal in the hull frame, so heel and pitch are not included.
 

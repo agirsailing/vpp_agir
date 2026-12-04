@@ -5,9 +5,9 @@ function xflr5_flap_to_grid(src, dst, alpha_min, alpha_max, alpha_step)
 %   xflr5_flap_to_grid(src, dst, alpha_min, alpha_max, alpha_step)
 %
 %   src   XFLR5 export: column blocks of (AoA, Cl), with a 'reynolds' row and a 'flap angle' row
-%         at the top, e.g. 'Foils_data/Eppler_393_Cl_xflr5.csv'
+%         at the top, e.g. 'data/foils/Eppler_393_Cl_xflr5.csv'
 %   dst   output file with one row per (alpha, Re, flap) and the columns alpha, Re, flap, CL,
-%         e.g. 'Foils_data/DATA_main_foil_Cl.csv' (read by get_boat_params -> make_polar_grid)
+%         e.g. 'data/foils/DATA_main_foil_Cl.csv' (read by get_boat_params -> make_polar_grid)
 %   alpha_min, alpha_max, alpha_step  [deg] common alpha grid (default -5, 20, 0.5)
 %
 % Every polar is resampled onto the common alpha grid: linear inside the data, the end value

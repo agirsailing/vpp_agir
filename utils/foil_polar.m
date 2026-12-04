@@ -3,7 +3,7 @@ function [Cl, Cd] = foil_polar(data, alpha_deg, Re)
 %
 %   [Cl, Cd] = foil_polar(data, alpha_deg, Re)
 %
-%   data       table with the columns alpha [deg], Re, CL, CD (e.g. a JavaFoil export read with readtable)
+%   data       table with the columns alpha [deg], Re, CL, CD (e.g. an XFOIL/XFLR5 export read with readtable)
 %   alpha_deg  angle of attack [deg]
 %   Re         Reynolds number
 %

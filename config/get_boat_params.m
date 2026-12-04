@@ -19,9 +19,15 @@ function moth = get_boat_params()
 %   moth.wings       wingbars and windage
 %   moth.wand        ride height control (wand -> flap)
 %   moth.control     sailor controls and targets (hiking/easing s, heel and pitch targets)
+%
+% Values marked TUNE are estimates: change them when better data (measurements, CFD, CAD) is available.
+% Input files (foil polars, hull table) are found relative to the repository root, so the VPP
+% runs from any current folder.
 
     moth.name = 'Gungnir';
     env = get_env_params();
+    root = fileparts(fileparts(mfilename('fullpath')));   % repository root (this file is in config/)
+    foil_dir = fullfile(root, 'data', 'foils');
 
     %% Mass and boat CG (boat only, sailor excluded): reference point for all moments
     moth.mass.boat   = 55;      % [kg] boat mass (a standard Moth is ~30 kg, keep 55 only if that is the real boat)
@@ -43,11 +49,13 @@ function moth = get_boat_params()
 
     %% Hull
     moth.hull.k       = 0.0;               % [-] hull form factor k, used as (1+k). DSYHS convention: 0
-    moth.hull.preCalc = 'preCalcHull.mat'; % precalculated resistance/displacement table (make_preCalcHull.m)
+    moth.hull.scan    = 'kayak.bri';       % hull scan (Britfair .bri) in preprocessing/hull/HullGeometries/
+    moth.hull.preCalc = fullfile(root, 'data', 'hull', 'preCalcHull.mat'); % resistance/displacement table,
+                                           % made from moth.hull.scan by make_preCalcHull
 
-    % [m] transom top (z = 0) to the lowest point of the keel (z down). Read from the hull scan that the
-    % table was made from (meta.brifile). H = 0 in the table means this keel point is at the water surface.
-    moth.hull.z_bottom = hull_bottom_from_scan(moth.hull.preCalc);
+    % [m] transom top (z = 0) to the lowest point of the keel (z down), read from the hull scan.
+    % H = 0 in the hull table means this keel point is at the water surface.
+    moth.hull.z_bottom = hull_bottom_from_scan(moth.hull.scan);
 
     %% Struts: effective aspect ratio of a surface piercing strut (the free surface acts as a mirror)
     % Used for BOTH the main strut and the rudder strut.
@@ -57,7 +65,7 @@ function moth = get_boat_params()
 
     %% Foil polar table (CL, CD as function of alpha and Re)
     % TODO: regenerate on one common alpha/Re grid, with a NACA 0012 table for the strut.
-    foil_table = readtable("DATA_NACA2008.csv");
+    foil_table = readtable(fullfile(foil_dir, 'DATA_NACA2008.csv'));
 
     %% Main vertical (strut)
     moth.main_strut.span    = 1.000;    % [m] hull bottom to main foil
@@ -77,25 +85,29 @@ function moth = get_boat_params()
     moth.main_foil.AR     = moth.main_foil.span^2 / moth.main_foil.S;   % [-]
     moth.main_foil.c_mean = moth.main_foil.S / moth.main_foil.span;     % [m]
 
-    % Main foil polar: put YOUR main foil table (alpha, Re, CL, CD) in the file below.
-    % Until it exists the rudder table is used, which is NOT the right foil.
-    main_table_file = "DATA_main_foil.csv";
+    % Main foil polar (alpha, Re, CL, CD). The main foil DRAG always comes from this table; the lift
+    % comes from it only when the flapped lift table below is missing.
+    % TODO: there is no E393 drag table yet, so data/foils/DATA_main_foil.csv does not exist and the
+    % NACA table of the rudder is used. Export the E393 polars (with CD) and save them under that name.
+    main_table_file = fullfile(foil_dir, 'DATA_main_foil.csv');
     if isfile(main_table_file)
         main_table = readtable(main_table_file);
     else
-        warning('get_boat_params:mainfoil', '%s not found, the main foil uses the rudder table (TODO).', main_table_file);
+        warning('get_boat_params:mainfoil', ...
+            'data/foils/DATA_main_foil.csv not found: the main foil drag uses the rudder table DATA_NACA2008.csv (TODO).');
         main_table = foil_table;
     end
+    
     moth.main_foil.polar = struct('data', main_table, 'e', 0.85);   % e = span efficiency of the horizontal foil
 
     % Main foil lift with flap: XFOIL table for the Eppler 393 on a regular grid (alpha, Re, flap, CL),
-    % made from the XFLR5 export Eppler_393_Cl.csv with Foils_data/xflr5_flap_to_grid.m.
+    % made from the XFLR5 export data/foils/Eppler_393_Cl_xflr5.csv with preprocessing/foils/xflr5_flap_to_grid.m.
     % Sign: in the table a NEGATIVE flap gives more lift (lift in -z). In the code delta > 0 gives more lift,
     % so table flap = flap_sign*delta with flap_sign = -1.
     % Table range: flap -11..+5 deg, alpha -5..20 deg (step 0.5), Re 390000 and 720000 (clamped outside).
     % Set cl_flap = [] to go back to the k_flap model.
-    cl_flap_file = "DATA_main_foil_Cl.csv";
-    if isfile(cl_flap_file) || exist(cl_flap_file, 'file')
+    cl_flap_file = fullfile(foil_dir, 'DATA_main_foil_Cl.csv');
+    if isfile(cl_flap_file)
         moth.main_foil.polar.cl_flap = make_polar_grid(readtable(cl_flap_file));   % 3D grid for interpn, built once
     else
         warning('get_boat_params:mainfoilCl', '%s not found, the main foil uses the k_flap model.', cl_flap_file);
@@ -171,12 +183,11 @@ function moth = get_boat_params()
                                                       % when the table covers code flap -10 deg.
 end
 
-function z = hull_bottom_from_scan(table_file)
+function z = hull_bottom_from_scan(brifile)
 % Distance from the transom top (boat z = 0) down to the lowest keel point [m],
-% from the .bri hull scan named in the hull table (meta.brifile). Same assumptions as
-% make_preCalcHull's defaults: .bri z up, bow at max x (transom = section with the smallest x).
-    d = load(table_file, 'meta');
-    ship = ReadHullGeometry(d.meta.brifile);
+% from the .bri hull scan. Same assumptions as make_preCalcHull's defaults:
+% .bri z up, bow at max x (transom = section with the smallest x).
+    ship = read_bri(brifile);
     x = ship.x(1,:);
     [~, iaft] = min(x);                                  % transom section
     z_top_aft = max(ship.z(1:ship.np(iaft), iaft));      % transom top, .bri z (up)

@@ -12,7 +12,13 @@ function [residuals, FM] = calc_residuals_Newton(state, env, moth, TWS, TWA)
 %
 % Equations: surge force, heave force, heel moment, pitch moment,
 %            sway (leeway matches the main strut), s (hiking / depowering), x_crew (trim).
+% The last two are "sailor" equations: they say how the sailor uses s and x_crew to reach the
+% heel and pitch targets, written as complementarity conditions so that s and x_crew stay
+% inside their bounds (see the README, section "The equations").
 %
+% Outputs
+%   residuals  [7x1] all zero at an equilibrium (units: N, N, Nm, Nm, rad, -, -)
+%   FM         struct with the force/moment breakdown of every component (for plots)
 % Axes: x forward, y starboard, z DOWN. Forces and moments are in earth-aligned axes.
 % Moments are taken about the boat CG (moth.mass.r_cg). The sailor is a weight force at (x_crew, y_crew).
 % Wind and speeds are measured in the track frame (TWA_eff = TWA - leeway).
@@ -126,13 +132,13 @@ g_cl   = (moth.main_strut.CL_max - abs(out_main.CLs)) / 0.3;
 g_s    = min(g_heel, g_cl);                       % ease the sail if the heel or the strut load requires it
 R_s    = max(s - moth.control.s_max, min(s - moth.control.s_min, g_s));   % complementarity with the bounds of s
 
-% Pitch control (x_crew): moving forward lowers the bow, so g_x rises with x_crew
-x_lo = moth.wings.x_aft;
-x_hi = moth.wings.x_aft + moth.wings.length;
-
 % Pitch control (x_crew): moving forward lowers the bow, so g_x rises with x_crew.
 % Hold pitch_target, unless the wand has no depowering flap left: then move forward (bow down)
 % until the flap is back at its limit (same priority logic as g_s for heel).
+% The sailor can only move along the wingbars, between x_lo and x_hi.
+x_lo = moth.wings.x_aft;
+x_hi = moth.wings.x_aft + moth.wings.length;
+
 g_pitch = (moth.control.pitch_target - pitch) / deg2rad(2);
 g_flap  = (dynamic_flap - moth.control.flap_depower_min) / deg2rad(1);
 g_x     = min(g_pitch, g_flap);

@@ -13,6 +13,7 @@ function [R, V, xB, zB] = calc_hull(VS, H, moth)
 % R   [N]   resistance
 % V   [m3]  displaced volume
 % xB  [m]   x of the centre of buoyancy (boat coordinates)
+% zB  [m]   z of the centre of buoyancy (boat coordinates, z down), upright hull
 
 persistent tab file
 
@@ -34,6 +35,10 @@ if isempty(tab) || ~strcmp(file, moth.hull.preCalc)      % first call or new fil
     if isfield(d, 'meta') && abs(d.meta.mass - moth.mass.total) > 0.5
         warning('calc_hull:mass', ['The hull table was made for %.1f kg but the boat is %.1f kg. ' ...
             'Run make_preCalcHull again.'], d.meta.mass, moth.mass.total);
+    end
+    if isfield(d, 'meta') && ~strcmp(d.meta.brifile, moth.hull.scan)
+        warning('calc_hull:scan', ['The hull table was made from %s but moth.hull.scan is %s. ' ...
+            'Run make_preCalcHull again.'], d.meta.brifile, moth.hull.scan);
     end
 end
 
