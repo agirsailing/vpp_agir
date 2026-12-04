@@ -47,11 +47,11 @@ while FLAG == 0
         Xn = X - t*step;
         % Keep the state inside physical limits during the line search
         Xn(1) = max(Xn(1), 0.5);
-        Xn(2) = min(max(Xn(2), 0.05), moth.mv_span + 0.155);   % foil stays in the water, hull at most 0.155 m deep
+        Xn(2) = min(max(Xn(2), 0.05), moth.main_strut.span + 0.155);   % foil stays in the water, hull at most 0.155 m deep
         Xn(3) = min(max(Xn(3), deg2rad(-40)), deg2rad(40));
         Xn(4) = min(max(Xn(4), deg2rad(-15)), deg2rad(15));
-        Xn(6) = min(max(Xn(6), moth.s_min), moth.s_max);
-        Xn(7) = min(max(Xn(7), moth.wing_x_pos), moth.wing_x_pos + moth.wing_length);
+        Xn(6) = min(max(Xn(6), moth.control.s_min), moth.control.s_max);
+        Xn(7) = min(max(Xn(7), moth.wings.x_aft), moth.wings.x_aft + moth.wings.length);
         [Rn,~] = calc_residuals_Newton(Xn, env, moth, TWS, TWA);
         if all(isfinite(Rn)) && norm(Rn ./ tolR) < f0
             accepted = true; break;

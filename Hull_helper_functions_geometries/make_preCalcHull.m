@@ -23,8 +23,8 @@ boat = get_boat_params();
 rho = env.water.rho;
 nu = env.water.nu;
 g = env.g;
-m = boat.m_tot;
-k_hull = boat.k_hull;           % [-] form factor k (DSYHS convention: k = 0)
+m = boat.mass.total;
+k_hull = boat.hull.k;           % [-] form factor k (DSYHS convention: k = 0)
 VS_ = 0.5:0.25:12;
 
 %% Geometry
@@ -35,8 +35,8 @@ end
 
 % KG = CG height above the keel (course tools, z up). Only used for the
 % stability outputs of the course tools, not for volume or wetted area.
-z_cg = boat.z_cg;
-ship.KG = boat.z_hull_bottom - z_cg;    % [m] keel is z_hull_bottom below deck, CG is z_cg (z down)
+z_cg = boat.mass.z_cg;
+ship.KG = boat.hull.z_bottom - z_cg;    % [m] keel is hull.z_bottom below deck, CG is mass.z_cg (z down)
 
 ship.zk = zeros(1, ship.ns);
 zmax = -inf;
@@ -60,9 +60,9 @@ if abs(min(x)) > 0.05
     warning('Hull starts at x = %.3f m, not at the stern (x = 0). xB_ must be in boat coordinates.', min(x));
 end
 
-if z_down && abs(ship.zkeel + boat.z_hull_bottom) > 0.05
+if z_down && abs(ship.zkeel + boat.hull.z_bottom) > 0.05
     warning('Keel at z = %.3f m, expected %.3f m. Is the .bri really z down?', ...
-        -ship.zkeel, boat.z_hull_bottom);
+        -ship.zkeel, boat.hull.z_bottom);
 end
 
 %% Draft at full weight

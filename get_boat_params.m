@@ -4,93 +4,79 @@ function moth = get_boat_params()
 % Axes: origin = stern of the hull on deck, x forward, y starboard, z DOWN (deck at z = 0).
 % Everything above the deck therefore has a NEGATIVE z. See CONVENTIONS.md for the signs
 % of heave, heel, pitch and leeway.
-% All moments are taken about the BOAT CG (moth.r_cg). The sailor is a separate weight force.
+% All moments are taken about the BOAT CG (moth.mass.r_cg). The sailor is a separate weight force.
+%
+% The parameters are grouped in sub-structs:
+%   moth.mass        masses and the boat CG
+%   moth.crew        sailor position
+%   moth.hull        hull and the precalculated hull table
+%   moth.struts      settings shared by the main strut and the rudder strut
+%   moth.main_strut  main vertical (strut)
+%   moth.main_foil   main horizontal foil (with flap)
+%   moth.rudder      rudder vertical (strut)
+%   moth.elevator    rudder horizontal foil
+%   moth.sail        rig and sail
+%   moth.wings       wingbars and windage
+%   moth.wand        ride height control (wand -> flap)
+%   moth.control     sailor controls and targets (hiking/easing s, heel and pitch targets)
 
     moth.name = 'Gungnir';
     env = get_env_params();
 
-    %% Mass and crew
-    moth.m_boat      = 55;      % [kg] boat mass (a standard Moth is ~30 kg, keep 55 only if that is the real boat)
-    moth.m_sailor    = 75;      % [kg]
-    moth.m_tot       = moth.m_boat + moth.m_sailor;
-    moth.weight_tot  = moth.m_tot * env.g;   % [N]
+    %% Mass and boat CG (boat only, sailor excluded): reference point for all moments
+    moth.mass.boat   = 55;      % [kg] boat mass (a standard Moth is ~30 kg, keep 55 only if that is the real boat)
+    moth.mass.sailor = 75;      % [kg]
+    moth.mass.total  = moth.mass.boat + moth.mass.sailor;
+    moth.mass.weight = moth.mass.total * env.g;   % [N]
 
-    moth.x_crew      = 1.500;   % [m] start value of the sailor's fore-aft position (solved by the VPP)
-    moth.z_crew      = -0.6;    % [m] sailor CG height (above deck = negative)
-    moth.y_crew_mid  = 0.0;     % [m] sailor on the centreline (s = 0)
-    moth.crew_hike_out = 0.3;   % [m] sailor CG outside the wing edge when fully hiked (Findlay & Turnock: 0.3)
+    moth.mass.x_cg = 1.770;     % [m]
+    moth.mass.y_cg = 0.00;      % [m]
+    moth.mass.z_cg = -0.30;     % [m] above deck = negative
+    moth.mass.r_cg = [moth.mass.x_cg; moth.mass.y_cg; moth.mass.z_cg];
 
-    %% Boat CG (boat only, sailor excluded): reference point for all moments
-    moth.x_cg = 1.770;          % [m]
-    moth.y_cg = 0.00;           % [m]
-    moth.z_cg = -0.30;          % [m] above deck = negative
-    moth.r_cg = [moth.x_cg; moth.y_cg; moth.z_cg];
+    %% Crew
+    moth.crew.x        = 1.500;   % [m] start value of the sailor's fore-aft position (solved by the VPP)
+    moth.crew.z        = -0.6;    % [m] sailor CG height (above deck = negative)
+    moth.crew.y_mid    = 0.0;     % [m] sailor on the centreline (s = 0)
+    moth.crew.hike_out = 0.3;     % [m] sailor CG outside the wing edge when fully hiked (Findlay & Turnock: 0.3)
+    % moth.crew.y_foiling (fully hiked position) is set below, after the wings
 
     %% Hull
-    moth.L_wl          = 3.325;           % [m] waterline length
-    moth.k_hull        = 0.0;             % [-] hull form factor k, used as (1+k). DSYHS convention: 0
-    moth.z_hull_bottom = 0.25;            % [m] deck to hull bottom (z down)
-    moth.preCalc       = 'preCalcHull.mat'; % precalculated resistance/displacement table (make_preCalcHull.m)
+    moth.hull.k       = 0.0;               % [-] hull form factor k, used as (1+k). DSYHS convention: 0
+    moth.hull.preCalc = 'preCalcHull.mat'; % precalculated resistance/displacement table (make_preCalcHull.m)
+
+    % [m] transom top (z = 0) to the lowest point of the keel (z down). Read from the hull scan that the
+    % table was made from (meta.brifile). H = 0 in the table means this keel point is at the water surface.
+    moth.hull.z_bottom = hull_bottom_from_scan(moth.hull.preCalc);
 
     %% Struts: effective aspect ratio of a surface piercing strut (the free surface acts as a mirror)
     % Used for BOTH the main strut and the rudder strut.
-    moth.strut_AR_factor = 1.5;   % [-] AR_eff = factor * wetted_span/chord (Hoerner: 1.5-2). TUNE
-    moth.strut_e         = 0.6;   % [-] span efficiency of the strut (Eggert: ~0.6). TUNE
-    moth.CdSpray         = 0.35;  % [-] strut wave+spray drag, D = q*CdSpray*t^2 (Beaver: 0.26-0.38)
+    moth.struts.AR_factor = 1.5;   % [-] AR_eff = factor * wetted_span/chord (Hoerner: 1.5-2). TUNE
+    moth.struts.e         = 0.6;   % [-] span efficiency of the strut (Eggert: ~0.6). TUNE
+    moth.struts.CdSpray   = 0.35;  % [-] strut wave+spray drag, D = q*CdSpray*t^2 (Beaver: 0.26-0.38). Main strut only
 
     %% Foil polar table (CL, CD as function of alpha and Re)
     % TODO: regenerate on one common alpha/Re grid, with a NACA 0012 table for the strut.
     foil_table = readtable("DATA_NACA2008.csv");
 
     %% Main vertical (strut)
-    moth.mv_profile  = 'NACA0012';
-    moth.mv_span     = 1.000;       % [m] hull bottom to main foil
-    moth.mv_chord    = 0.115;       % [m] chord
-    moth.mv_tc       = 0.12;        % [-] thickness ratio
+    moth.main_strut.span    = 1.000;    % [m] hull bottom to main foil
+    moth.main_strut.chord   = 0.115;    % [m] chord
+    moth.main_strut.tc      = 0.12;     % [-] thickness ratio
+    moth.main_strut.CL_max  = 0.9;      % [-] strut lift coefficient the sailor accepts before easing the sail. TUNE
 
     %% Main horizontal foil
-    moth.f1_profile  = 'E393';      % lift: Foils_data/DATA_main_foil_Cl.csv (XFOIL, with flap)
-    moth.f1_planform = 'ellipse';   % 'ellipse' or 'trapezoid'
-    moth.f1_x        = 1.900;       % [m] centre of effort
-    moth.f1_span     = 1.100;       % [m]
-    moth.f1_c_root   = 0.160;       % [m] max chord
-    moth.f1_c_tip    = NaN;         % [m] not used for an elliptical planform
-    moth.f1_tc       = 0.12;        % [-] thickness ratio
-    moth.f1_aoa_min  = -3;          % [deg] feasible foil incidence (rigid mount: incidence = pitch)
-    moth.f1_aoa_max  = 6;           % [deg]
-    moth.f1_CLmax    = 1.2;         % [-] 3D lift limit of the foil (crude stall limit). TUNE
-    moth.f1_flap_min = deg2rad(-10);% [rad] physical minimum flap angle
-    moth.f1_flap_max = deg2rad(15); % [rad] physical maximum flap angle
-    moth.k_flap      = 3.0;         % [-] flap degrees needed for 1 degree of foil incidence (Beaver 2.2, Eggert 3.0-3.3)
+    moth.main_foil.x        = 1.900;       % [m] centre of effort
+    moth.main_foil.span     = 1.100;       % [m]
+    moth.main_foil.CLmax    = 1.2;         % [-] 3D lift limit of the foil (crude stall limit). TUNE
+    moth.main_foil.flap_min = deg2rad(-10);% [rad] physical minimum flap angle
+    moth.main_foil.flap_max = deg2rad(15); % [rad] physical maximum flap angle
+    moth.main_foil.k_flap   = 3.0;         % [-] flap degrees needed for 1 degree of foil incidence (Beaver 2.2, Eggert 3.0-3.3)
 
-    moth.f1_S      = foil_area(moth.f1_planform, moth.f1_span, moth.f1_c_root, moth.f1_c_tip);  % [m^2]
-    moth.f1_AR     = moth.f1_span^2 / moth.f1_S;      % [-]
-    moth.f1_c_mean = moth.f1_S / moth.f1_span;        % [m]
+    moth.main_foil.S        = 0.138;       % [m^2] planform area, measured on the real foil (or from the CAD)
+    moth.main_foil.AR     = moth.main_foil.span^2 / moth.main_foil.S;   % [-]
+    moth.main_foil.c_mean = moth.main_foil.S / moth.main_foil.span;     % [m]
 
-    moth.CLs_max   = 0.9;   % [-] strut lift coefficient the sailor accepts before easing the sail. TUNE
-
-    %% Rudder vertical (strut)
-    moth.rv_profile  = 'NACA0012';
-    moth.rv_span     = 1.100;       % [m] hull bottom to rudder elevator
-    moth.rv_chord    = 0.15;        % [m]
-    moth.rv_tc       = 0.12;        % [-]
-    moth.rv_sections = [0.0, 0.00,         moth.rv_chord;
-                        0.0, moth.rv_span, moth.rv_chord]';     % [y, z, chord] strut
-
-    %% Rudder horizontal foil (elevator)
-    moth.f2_profile  = 'NACA0008';
-    moth.f2_planform = 'trapezoid'; % 'ellipse' or 'trapezoid'
-    moth.f2_x        = 0.000;       % [m] centre of effort
-    moth.f2_span     = 0.600;       % [m]
-    moth.f2_c_root   = 0.120;       % [m]
-    moth.f2_c_tip    = 0.08;        % [m]
-    moth.f2_tc       = 0.08;        % [-]
-    moth.f2_sections = [-moth.f2_span/2, moth.rv_span, moth.f2_c_tip;
-                         0.0,            moth.rv_span, moth.f2_c_root;
-                         moth.f2_span/2, moth.rv_span, moth.f2_c_tip]';   % [y, z, chord]
-    moth.f2_S        = foil_area(moth.f2_planform, moth.f2_span, moth.f2_c_root, moth.f2_c_tip);  % [m^2]
-
-    % Polar table and aspect-ratio settings handed to calc_rudder_foil
     % Main foil polar: put YOUR main foil table (alpha, Re, CL, CD) in the file below.
     % Until it exists the rudder table is used, which is NOT the right foil.
     main_table_file = "DATA_main_foil.csv";
@@ -100,85 +86,103 @@ function moth = get_boat_params()
         warning('get_boat_params:mainfoil', '%s not found, the main foil uses the rudder table (TODO).', main_table_file);
         main_table = foil_table;
     end
-    moth.f1_foil = struct('data', main_table, 'e', 0.85);   % e = span efficiency of the horizontal foil
+    moth.main_foil.polar = struct('data', main_table, 'e', 0.85);   % e = span efficiency of the horizontal foil
 
     % Main foil lift with flap: XFOIL table for the Eppler 393 on a regular grid (alpha, Re, flap, CL),
-    % made from the XFLR5 export Eppler_393_Cl.csv with Foils_data/xflr5_flap_to_grid.py.
+    % made from the XFLR5 export Eppler_393_Cl.csv with Foils_data/xflr5_flap_to_grid.m.
     % Sign: in the table a NEGATIVE flap gives more lift (lift in -z). In the code delta > 0 gives more lift,
     % so table flap = flap_sign*delta with flap_sign = -1.
     % Table range: flap -11..+5 deg, alpha -5..20 deg (step 0.5), Re 390000 and 720000 (clamped outside).
     % Set cl_flap = [] to go back to the k_flap model.
     cl_flap_file = "DATA_main_foil_Cl.csv";
     if isfile(cl_flap_file) || exist(cl_flap_file, 'file')
-        moth.f1_foil.cl_flap = make_polar_grid(readtable(cl_flap_file));   % 3D grid for interpn, built once
+        moth.main_foil.polar.cl_flap = make_polar_grid(readtable(cl_flap_file));   % 3D grid for interpn, built once
     else
         warning('get_boat_params:mainfoilCl', '%s not found, the main foil uses the k_flap model.', cl_flap_file);
-        moth.f1_foil.cl_flap = [];
+        moth.main_foil.polar.cl_flap = [];
     end
-    moth.f1_foil.flap_sign = -1;                            % [-] table flap = flap_sign*delta
-    moth.f1_forces_follow_pitch = false;   % false: foil lift/drag tilt with heel only (correct). true: old behaviour
-                                           %        (also tilted by pitch), only to compare, see tests/diag_vpp_compare.m
+    moth.main_foil.polar.flap_sign = -1;           % [-] table flap = flap_sign*delta
 
-    moth.f2_foil = struct('data', foil_table, 'AR_factor', 1.0,                  'e', 0.85);
-    moth.rv_foil = struct('data', foil_table, 'AR_factor', moth.strut_AR_factor, 'e', moth.strut_e);
+    %% Rudder vertical (strut)
+    moth.rudder.span     = 1.45;        % [m] hull bottom to rudder elevator
+    moth.rudder.chord    = 0.15;        % [m]
+    moth.rudder.sections = [0.0, 0.00,             moth.rudder.chord;
+                            0.0, moth.rudder.span, moth.rudder.chord]';   % [y, z, chord] strut
+    moth.rudder.z_top    = 0.0;         % [m] top of the rudder vertical at the gantry (z down, z = 0 = transom top)
+    moth.rudder.rake     = 0.0;         % [rad] rudder foil rake
+    moth.rudder.follows_flow = false;   % false: rudder fixed at 0 deg, so the main strut AND the rudder strut share the side
+                                        %        force at the same leeway (gives leeway of about 1-2 deg). Default.
+                                        % true:  the helm keeps the rudder strut at zero angle of attack, so only the main
+                                        %        strut carries side force (gives 4-6 deg leeway, too much).
+    moth.rudder.polar = struct('data', foil_table, 'AR_factor', moth.struts.AR_factor, 'e', moth.struts.e);
 
-    %% Ride height
-    moth.depth_foil_flying = 0.18;  % [m] main foil depth below the surface when foiling (= heave)
+    %% Rudder horizontal foil (elevator)
+    moth.elevator.x        = 0.000;       % [m] centre of effort (also the x of the rudder attachment)
+    moth.elevator.span     = 0.600;       % [m]
+    moth.elevator.c_root   = 0.120;       % [m]
+    moth.elevator.c_tip    = 0.08;        % [m]
+    moth.elevator.sections = [-moth.elevator.span/2, moth.rudder.span, moth.elevator.c_tip;
+                               0.0,                  moth.rudder.span, moth.elevator.c_root;
+                               moth.elevator.span/2, moth.rudder.span, moth.elevator.c_tip]';   % [y, z, chord]
+    moth.elevator.polar    = struct('data', foil_table, 'AR_factor', 1.0, 'e', 0.85);
 
     %% Rig / sail
-    moth.S_sail      = 8.25;        % [m^2] Mach2 sail
-    moth.b_sail      = 5.1;         % [m] sail span (AR = b^2/S)
-    moth.z_CE_sail   = -2.317;      % [m] sail centre of effort, negative = above deck
-    moth.x_CE_sail   = moth.x_cg;   % [m] TODO: set from the CAD (mast position). Now at the CG.
-    moth.CLmax_sail  = 1.5;         % [-]
-    moth.alpha_sail_max = deg2rad(23);   % [rad] max sail AoA (stall onset / trim limit). TUNE
-    moth.alpha_sail_min = deg2rad(0.5);  % [rad] fully depowered
-    moth.trim_min    = deg2rad(2);  % [rad] boom cannot go inboard of this angle from the centreline. TUNE (0-5 deg)
-    moth.trim_max    = deg2rad(90); % [rad] boom cannot go further out than this (each side). TUNE (shrouds)
-    moth.sail_CN90   = 1.2;         % [-] flat plate normal force coefficient at 90 deg (wind from aft). TUNE (~1.1-1.3)
-    moth.sail_stall_width = deg2rad(15); % [rad] blend from attached flow to flat plate above the stall angle. TUNE
+    moth.sail.S         = 8.25;          % [m^2] Mach2 sail
+    moth.sail.b         = 5.1;           % [m] sail span (AR = b^2/S)
+    moth.sail.z_CE      = -2.317;        % [m] sail centre of effort, negative = above deck
+    moth.sail.x_CE      = moth.mass.x_cg;% [m] TODO: set from the CAD (mast position). Now at the CG.
+    moth.sail.CLmax     = 1.5;           % [-]
+    moth.sail.alpha_max = deg2rad(23);   % [rad] max sail AoA (stall onset / trim limit). TUNE
+    moth.sail.alpha_min = deg2rad(0.5);  % [rad] fully depowered
+    moth.sail.trim_min  = deg2rad(2);    % [rad] boom cannot go inboard of this angle from the centreline. TUNE (0-5 deg)
+    moth.sail.trim_max  = deg2rad(90);   % [rad] boom cannot go further out than this (each side). TUNE (shrouds)
+    moth.sail.CN90      = 1.2;           % [-] flat plate normal force coefficient at 90 deg (wind from aft). TUNE (~1.1-1.3)
+    moth.sail.stall_width = deg2rad(15); % [rad] blend from attached flow to flat plate above the stall angle. TUNE
 
     %% Wings and windage (air drag of everything except the sail)
-    moth.numberOfWingbars = 2;       % [-]
-    moth.wingbarSpan_m    = 2.18712; % [m] from the CAD, tip to tip
-    moth.wingbarDepth_m   = 0.050;   % [m] from the CAD
-    moth.S_wings_m2  = moth.numberOfWingbars * moth.wingbarSpan_m * moth.wingbarDepth_m;
-    moth.y_wing_edge = moth.wingbarSpan_m/2; % [m] wing edge from centreline
-    moth.wings_CD    = 1.20;         % [-] drag coefficient of the wingbars (cross flow)
-    moth.CdA_body    = 0.40;         % [m^2] sailor + hull + hardware (Beaver Table 3: total CdA ~0.65 m^2). TUNE
-    moth.wing_length = 1.05;         % [m] length of the wingbars in x
-    moth.wing_x_pos  = 0.75;         % [m] x of the aft end of the wingbars
+    moth.wings.n_bars    = 2;            % [-] number of wingbars
+    moth.wings.bar_span  = 2.18712;      % [m] from the CAD, tip to tip
+    moth.wings.bar_depth = 0.050;        % [m] from the CAD
+    moth.wings.S         = moth.wings.n_bars * moth.wings.bar_span * moth.wings.bar_depth;  % [m^2]
+    moth.wings.y_edge    = moth.wings.bar_span/2;  % [m] wing edge from centreline
+    moth.wings.CD        = 1.20;         % [-] drag coefficient of the wingbars (cross flow)
+    moth.wings.CdA_body  = 0.40;         % [m^2] sailor + hull + hardware (Beaver Table 3: total CdA ~0.65 m^2). TUNE
+    moth.wings.length    = 1.05;         % [m] length of the wingbars in x
+    moth.wings.x_aft     = 0.75;         % [m] x of the aft end of the wingbars
 
     % Crew lateral position when fully hiked: sitting on the windward (port, -y) wing edge
-    moth.y_crew_foiling = -(moth.y_wing_edge + moth.crew_hike_out);   % [m]
+    moth.crew.y_foiling = -(moth.wings.y_edge + moth.crew.hike_out);   % [m]
 
-    %% Control settings
-    moth.s_min = 0;      % [-] control s: 0 = sailor on the centreline (never to leeward)
-    moth.s_max = 2;      % [-] control s: 1 = fully hiked with full-power sail, 2 = also fully eased
-    moth.main_flap_ang = 0.0;   % [rad] flap angle of the main foil at the target height
-    moth.wand_gain     = 0.8;   % [rad/m] flap change per metre of heave error (wand "gearing")
-    moth.rudder_rake   = 0.0;   % [rad] rudder foil rake
-    moth.rudder_follows_flow = false; % false: rudder fixed at 0 deg, so the main strut AND the rudder strut share the side
-                                      %        force at the same leeway (gives leeway of about 1-2 deg). Default.
-                                      % true:  the helm keeps the rudder strut at zero angle of attack, so only the main
-                                      %        strut carries side force (gives 4-6 deg leeway, too much).
+    %% Wand (ride height control)
+    moth.wand.depth_target = 0.5;   % [m] main foil depth below the surface when foiling (= heave)
+    moth.wand.flap0        = 0.0;   % [rad] flap angle of the main foil at the target depth
+    moth.wand.gain         = 0.8;   % [rad/m] flap change per metre of heave error (wand "gearing")
 
-    %% Heel and pitch targets
-    moth.heel_target_foiling = deg2rad(-20);  % [rad] windward heel when foiling (negative = windward)
-    moth.heel_target_disp    = deg2rad(0);    % [rad] upright when hull-borne
-    moth.heel_target         = moth.heel_target_foiling;  % overwritten by solve_point for each TWA
-    moth.pitch_target        = deg2rad(0);    % [rad] flat hull trim (positive = bow up)
+    %% Sailor controls and targets
+    moth.control.s_min = 0;      % [-] control s: 0 = sailor on the centreline (never to leeward)
+    moth.control.s_max = 2;      % [-] control s: 1 = fully hiked with full-power sail, 2 = also fully eased
 
+    moth.control.heel_target_foiling = deg2rad(-10);  % [rad] windward heel when foiling (negative = windward)
+    moth.control.heel_target_disp    = deg2rad(0);    % [rad] upright when hull-borne
+    moth.control.heel_target         = moth.control.heel_target_foiling;  % overwritten by solve_point for each TWA
+    moth.control.pitch_target        = deg2rad(0);    % [rad] flat hull trim (positive = bow up)
+    moth.control.flap_depower_min    = deg2rad(-5);   % [rad] wand flap below which the sailor trims bow down (code sign).
+                                                      % -5 deg = end of the E393 flap table. Set to main_foil.flap_min
+                                                      % when the table covers code flap -10 deg.
 end
 
-function S = foil_area(planform, span, c_root, c_tip)
-% Planform area of a horizontal foil
-    switch lower(planform)
-        case 'ellipse'
-            S = pi/4*span*c_root;               % [m^2] ellipse, c_root = max chord
-        case 'trapezoid'
-            S = span*(c_root + c_tip)/2;        % [m^2] straight-tapered
-        otherwise
-            error('get_boat_params:planform', 'Unknown planform "%s".', planform);
+function z = hull_bottom_from_scan(table_file)
+% Distance from the transom top (boat z = 0) down to the lowest keel point [m],
+% from the .bri hull scan named in the hull table (meta.brifile). Same assumptions as
+% make_preCalcHull's defaults: .bri z up, bow at max x (transom = section with the smallest x).
+    d = load(table_file, 'meta');
+    ship = ReadHullGeometry(d.meta.brifile);
+    x = ship.x(1,:);
+    [~, iaft] = min(x);                                  % transom section
+    z_top_aft = max(ship.z(1:ship.np(iaft), iaft));      % transom top, .bri z (up)
+    z_keel = inf;
+    for k = 1:ship.ns
+        z_keel = min(z_keel, min(ship.z(1:ship.np(k), k)));   % lowest keel point, as make_preCalcHull
     end
+    z = z_top_aft - z_keel;
 end

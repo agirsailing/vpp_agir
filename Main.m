@@ -9,9 +9,9 @@ addpath(genpath(fileparts(mfilename('fullpath'))));
 env  = get_env_params();
 moth = get_boat_params();
 
-TWS_vec = 2:1:13;      % [m/s] True wind speeds
+TWS_vec = 2:2:12;      % [m/s] True wind speeds
 TWA_vec = 0:5:180;       % [deg] True wind angles (the solver finds no solution outside about 40-150 deg for now)
-
+TWS_vec = [2,5,8];
 nTWS = length(TWS_vec);
 nTWA = length(TWA_vec);
 
@@ -24,7 +24,7 @@ for i = 1:nTWS
     TWS = TWS_vec(i);
     fprintf('\n====================================\n');
     fprintf('Wind speed: %g m/s\n', TWS);
-    Xh0 = [max(TWS*0.5,1.5); moth.mv_span + 0.10; 0; 0; deg2rad(-2); 1; 1.5];
+    Xh0 = [max(TWS*0.5,1.5); moth.main_strut.span + 0.10; 0; 0; deg2rad(-2); 1; moth.crew.x];
 
     for j = 1:nTWA
         p = solve_point(env, moth, TWS, deg2rad(TWA_vec(j)), Xh0);
@@ -46,13 +46,14 @@ collect = @(f) arrayfun(@(p) pick(p, f), pts);
 
 VS_res     = collect(@(p) p.X(1));              % surge speed [m/s]
 heave_res  = collect(@(p) p.X(2));              % foil depth below the surface, + down [m]
-clear_res  = collect(@(p) moth.mv_span - p.X(2)); % hull clearance, + up [m]
+clear_res  = collect(@(p) moth.main_strut.span - p.X(2)); % hull clearance, + up [m]
 heel_res   = collect(@(p) rad2deg(p.X(3)));     % heel [deg]
 pitch_res  = collect(@(p) rad2deg(p.X(4)));     % pitch [deg]
 leeway_res = collect(@(p) rad2deg(p.X(5)));     % leeway [deg]
 x_crew_res = collect(@(p) p.X(7));              % x crew position [m]
 y_crew_res = collect(@(p) p.FM.y_crew);         % y crew position [m]
 alpha_res  = collect(@(p) rad2deg(p.FM.alpha_sail));   % sail angle of attack [deg]
+trim_res   = collect(@(p) rad2deg(abs(p.FM.trim_sail)));   % boom angle from the centreline [deg]
 
 % Surge forces [N]
 surge_sail_res   = collect(@(p) p.FM.surge_sail);
@@ -132,7 +133,8 @@ panels = { VS_res,     'Boat speed [m/s]';
            pitch_res,  'Pitch [deg]';
            leeway_res, 'Leeway [deg]';
            alpha_res,  'Sail AoA [deg]';
-           clear_res,  'Hull clearance (+ up) [m]' };
+           clear_res,  'Hull clearance (+ up) [m]';
+           trim_res,   'Boom angle [deg]' };
 
 fig = figure('Name','States','Color','w','Position',[100 100 1200 1000]);
 tl = tiledlayout(fig, 4, 2, 'TileSpacing','compact', 'Padding','compact');
@@ -148,7 +150,7 @@ for p = 1:size(panels,1)
     set(ax, 'Box','on', 'FontSize',10, 'GridAlpha',0.15, 'LineWidth',0.8, ...
             'XLim',[min(TWA_vec) max(TWA_vec)]);
     ylabel(ax, panels{p,2});
-    if p > 5, xlabel(ax, 'TWA [deg]'); end
+    if p > 6, xlabel(ax, 'TWA [deg]'); end
     if p == 4, ylim(ax, [-1 1]); end
 end
 
@@ -241,11 +243,11 @@ figure('Name','Crew position','Color','w');
 nc = ceil(sqrt(nTWS));  nr = ceil(nTWS/nc);
 tl = tiledlayout(nr, nc, 'TileSpacing','compact', 'Padding','compact');
 
-yw   = moth.y_wing_edge;                 % wing half-span
-ylim_crew = -moth.y_crew_foiling;        % crew limit (windward side)
+yw   = moth.wings.y_edge;                 % wing half-span
+ylim_crew = -moth.crew.y_foiling;        % crew limit (windward side)
 yext = max(yw, ylim_crew) + 0.2;         % axis half-width, leaves room outside the wing
-x0 = moth.wing_x_pos;
-x1 = x0 + moth.wing_length;
+x0 = moth.wings.x_aft;
+x1 = x0 + moth.wings.length;
 
 for i = 1:nTWS
     nexttile; hold on; axis equal; box on;
@@ -256,7 +258,7 @@ for i = 1:nTWS
     plot([0 0],[x0 x1],'k:');                                      % centreline
 
     % Region the solver allows the crew to move in
-    rectangle('Position',[-ylim_crew, x0, ylim_crew, moth.wing_length], ...
+    rectangle('Position',[-ylim_crew, x0, ylim_crew, moth.wings.length], ...
               'EdgeColor',[0.3 0.3 0.3],'LineStyle','--');
 
     % Trajectory coloured by TWA
@@ -327,3 +329,5 @@ lg = legend(ax, 'Location', 'eastoutside');
 lg.Box = 'off';
 lg.FontSize = 9;
 end
+
+

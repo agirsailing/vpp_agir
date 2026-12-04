@@ -18,12 +18,12 @@ function [Fbody_N, out] = calc_wings(VairRelBoat_body_mps, moth, env)
 %   - CdA_body is a constant drag area for the sailor, hull and hardware (Beaver Table 3)
 %   Source: NASA "Drag Equation" https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/
 
-    S        = moth.S_wings_m2;
-    CD       = moth.wings_CD;
-    CdA_body = moth.CdA_body;
+    S        = moth.wings.S;
+    CD       = moth.wings.CD;
+    CdA_body = moth.wings.CdA_body;
 
     if isnan(S) || isnan(CD) || isnan(CdA_body)
-        error('Set moth.S_wings_m2, moth.wings_CD and moth.CdA_body in get_boat_params.');
+        error('Set moth.wings.S, moth.wings.CD and moth.wings.CdA_body in get_boat_params.');
     end
 
     % Air speed and direction of the flow

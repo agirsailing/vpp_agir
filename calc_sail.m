@@ -19,7 +19,7 @@ function [FA, CEA, alfa_vec, trim, C] = calc_sail(moth, env, alpha_sail, VS, tws
 %   CEA       [m]   height of the sail centre of effort above the deck (+ up). Not used by the VPP.
 %   alfa_vec  [rad] angle of attack the sail really gets (after the boom limits), 0..pi
 %   trim      [rad] boom angle from the centreline, + = boom to STARBOARD (leeward for wind from port).
-%                   Always on the leeward side, |trim| between moth.trim_min and moth.trim_max.
+%                   Always on the leeward side, |trim| between moth.sail.trim_min and moth.sail.trim_max.
 %   C         [CL; CD; awa]  lift and drag coefficient and apparent wind angle [rad]
 %
 % MODEL
@@ -27,14 +27,14 @@ function [FA, CEA, alfa_vec, trim, C] = calc_sail(moth, env, alpha_sail, VS, tws
 %   - Boom: on the leeward side, from trim_min (cannot be sheeted in further) to trim_max
 %     (+-90 deg, like a normal boat). When the wind comes from aft the boom stops at trim_max and the
 %     sail gets a large angle of attack: alpha = |awa_eff| - trim_max, up to 90 deg dead downwind.
-%   - Attached flow (alpha below the stall): CL linear in alpha up to CLmax_sail, CD = CD0 + induced drag.
+%   - Attached flow (alpha below the stall): CL linear in alpha up to sail.CLmax, CD = CD0 + induced drag.
 %   - Separated flow (wind from aft): flat plate, the force is normal to the sail,
-%         CN = sail_CN90*sin(alpha),  CL = CN*cos(alpha),  CD = CD0 + CN*sin(alpha)
-%     so at alpha = 90 deg (dead downwind, boom at 90) there is no lift and CD = CD0 + sail_CN90.
-%   - Between the stall angle alpha_s = CLmax_sail/CLa and alpha_s + sail_stall_width the two models are
+%         CN = sail.CN90*sin(alpha),  CL = CN*cos(alpha),  CD = CD0 + CN*sin(alpha)
+%     so at alpha = 90 deg (dead downwind, boom at 90) there is no lift and CD = CD0 + sail.CN90.
+%   - Between the stall angle alpha_s = sail.CLmax/CLa and alpha_s + sail.stall_width the two models are
 %     blended smoothly (cosine weight), so the forces have no jump for the Newton solver.
 %     Below alpha_s the result is exactly the attached-flow model (all upwind and reaching points).
-%   - e0, CD0, sail_CN90 and sail_stall_width are estimates: TUNE them.
+%   - e0, CD0, sail.CN90 and sail.stall_width are estimates: TUNE them.
 
 if nargin < 7 || isempty(phi),   phi   = 0; end
 if nargin < 8 || isempty(theta), theta = 0; end
@@ -55,31 +55,31 @@ b    = abs(awa_eff);                                  % [rad] apparent wind angl
 
 %% 3) Boom angle and angle of attack (boom always on the leeward side, trim_min .. trim_max)
 trim_abs = b - alpha_sail;                                        % wanted boom angle
-trim_abs = min(max(trim_abs, moth.trim_min), moth.trim_max);      % sheeted in to trim_min, out to trim_max
+trim_abs = min(max(trim_abs, moth.sail.trim_min), moth.sail.trim_max);      % sheeted in to trim_min, out to trim_max
 alpha    = max(b - trim_abs, 0);                                  % [rad] angle of attack the sail really gets
 trim     = side*trim_abs;
 alfa_vec = alpha;
 
 %% 4) Lift and drag coefficients
-A   = moth.S_sail;                     % [m^2]
-AR  = moth.b_sail^2 / A;               % [-]
+A   = moth.sail.S;                     % [m^2]
+AR  = moth.sail.b^2 / A;               % [-]
 a0  = 2*pi;                            % [1/rad] thin-aerofoil 2D lift slope
 e0  = 0.85;                            % [-] span efficiency  -- TUNE
 CD0 = 0.008;                           % [-] parasitic drag   -- TUNE
 CLa = a0 / (1 + a0/(pi*e0*AR));        % [1/rad] 3D lift slope
 
 % attached flow
-CL_att = min(CLa*alpha, moth.CLmax_sail);
+CL_att = min(CLa*alpha, moth.sail.CLmax);
 CD_att = CD0 + CL_att^2/(pi*e0*AR);
 
 % flat plate (separated flow)
-CN    = moth.sail_CN90*sin(alpha);     % [-] normal force coefficient
+CN    = moth.sail.CN90*sin(alpha);     % [-] normal force coefficient
 CL_fp = CN*cos(alpha);
 CD_fp = CD0 + CN*sin(alpha);
 
 % blend: 0 below the stall angle, 1 above alpha_s + stall width (smooth cosine step)
-alpha_s = moth.CLmax_sail/CLa;                                   % [rad] stall angle of the linear model
-t = min(max((alpha - alpha_s)/moth.sail_stall_width, 0), 1);
+alpha_s = moth.sail.CLmax/CLa;                                   % [rad] stall angle of the linear model
+t = min(max((alpha - alpha_s)/moth.sail.stall_width, 0), 1);
 w = 0.5 - 0.5*cos(pi*t);                                         % [-] weight of the flat plate
 CL = (1 - w)*CL_att + w*CL_fp;
 CD = (1 - w)*CD_att + w*CD_fp;
@@ -96,7 +96,7 @@ R_heel  = [1 0 0; 0 cos(phi) -sin(phi); 0 sin(phi) cos(phi)];
 R_pitch = [cos(theta) 0 sin(theta); 0 1 0; -sin(theta) 0 cos(theta)];
 FA = R_pitch * R_heel * [F_D; side*F_SF; 0];
 
-CEA = -moth.z_CE_sail;                 % [m] height above deck (z is + down)
+CEA = -moth.sail.z_CE;                 % [m] height above deck (z is + down)
 C   = [CL; CD; awa];
 
 end

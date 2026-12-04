@@ -3,10 +3,9 @@ function [FH, Moments, alfa_vec] = calc_rudder_foil(surge, z_wl, heel, pitch, le
 %
 % Inputs
 %   surge        [m/s] boat speed
-%   z_wl         [m]   z of the WATERLINE in the hull frame (z down from the hull bottom).
-%                      This is the hull clearance: positive when the hull is above the water,
-%                      negative when it is in the water. Panels with z > z_wl are wet.
-%                      (It is NOT the heave of the boat.)
+%   z_wl         [m]   z of the WATERLINE in the panel frame (z down from the attachment point,
+%                      the top of the rudder vertical). Panels with z > z_wl are wet.
+%                      Computed in calc_residuals_Newton as hull.z_bottom - rudder.z_top + H_hull - pitch term.
 %   heel         [rad] positive = starboard down
 %   pitch        [rad] positive = bow up
 %   leeway       [rad] positive = heading rotated to starboard of the track = drifting to PORT.

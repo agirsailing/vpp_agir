@@ -22,7 +22,7 @@ function [ship]=ReadHullGeometry(fname)
 if nargin==0
     [fname,pathname]=uigetfile('*.bri','Choose hull geometry file!');
 else
-    pathname = 'HullGeometries\'; %mac-users, replace '\' by '/'!
+        pathname = [fullfile(fileparts(mfilename('fullpath')), 'HullGeometries') filesep]; 
 end
 
 [x0,y0,z0,np0,K,namn]=ReadBritfair2(pathname,fname);

@@ -16,16 +16,16 @@ function p = solve_point(env, moth, TWS, TWA, Xh0)
 
 % The heel target fades from full (upwind) to zero (dead downwind)
 fade = (cos(TWA) + 1)/2;
-mh = moth;  mh.heel_target = moth.heel_target_disp    * fade;   % hull-borne settings
-mf = moth;  mf.heel_target = moth.heel_target_foiling * fade;   % foiling settings
+mh = moth;  mh.control.heel_target = moth.control.heel_target_disp    * fade;   % hull-borne settings
+mf = moth;  mf.control.heel_target = moth.control.heel_target_foiling * fade;   % foiling settings
 
 [Xh, ~, flagh, FMh] = solve_Newton(Xh0, env, mh, TWS, TWA);
-Xf0 = [min(max(1.7*TWS,6),12); moth.depth_foil_flying; mf.heel_target; 0; deg2rad(-1); 1.5; 1.5];
+Xf0 = [min(max(1.7*TWS,6),12); moth.wand.depth_target; mf.control.heel_target; 0; deg2rad(-1); 1.5; moth.crew.x];
 [Xf, ~, flagf, FMf] = solve_Newton(Xf0, env, mf, TWS, TWA);
 
 % A hull-borne solution must really have the hull in the water, a foiling one must have it clear
-clear_h = moth.mv_span - Xh(2);
-clear_f = moth.mv_span - Xf(2);
+clear_h = moth.main_strut.span - Xh(2);
+clear_f = moth.main_strut.span - Xf(2);
 okh = is_valid(Xh, flagh, moth) && clear_h < 0;
 okf = is_valid(Xf, flagf, moth) && clear_f >= 0;
 
@@ -40,8 +40,8 @@ end
 % If nothing worked, say why (shown in the Main log)
 note = '';
 if ~(okh || okf)
-    flap = moth.main_flap_ang + moth.wand_gain*(Xf(2) - moth.depth_foil_flying);
-    if flagf ~= 0 && flap >= moth.f1_flap_max - 0.01 && Xf(1) < 7
+    flap = moth.wand.flap0 + moth.wand.gain*(Xf(2) - moth.wand.depth_target);
+    if flagf ~= 0 && flap >= moth.main_foil.flap_max - 0.01 && Xf(1) < 7
         note = 'too slow to take off: foil needs more flap than the limit';
     elseif flagf ~= 0 && flagh ~= 0
         note = 'no equilibrium found (probably pointing too high or too low, or overpowered)';
@@ -65,6 +65,6 @@ function ok = is_valid(X, flag, moth)
 % A solution counts when the solver converged and the state is sensible
 ok = flag == 0 && all(isfinite(X)) ...
      && X(1) >= 1 ...                          % boat speed [m/s]
-     && (moth.mv_span - X(2)) >= -0.16 ...     % hull not deeper than the hull table allows
+     && (moth.main_strut.span - X(2)) >= -0.16 ...     % hull not deeper than the hull table allows
      && abs(X(5)) <= deg2rad(8);               % leeway
 end
