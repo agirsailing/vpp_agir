@@ -1,31 +1,19 @@
-# --- Python ---
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.ipynb_checkpoints/
+# MATLAB
+*.asv
+*.m~
+*.mex*
+slprj/
+*.mat
+# ...except the hull table, which the VPP needs to run
+!data/hull/preCalcHull.mat
 
-# --- Virtual environments ---
-.venv/
-venv/
-env/
+# VPP outputs (Main.m saves results here)
+results/
+figures/
+*.log
 
-# --- Secrets ---
-.env
-
-# --- Editors / OS ---
+# Editors / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# --- VPP outputs (regenerable, never commit) ---
-results/
-output/
-figures/
-plots/
-*.log
-*.mat
-*.h5
-*.npy
-*.npz
