@@ -70,7 +70,7 @@ vpp_agir/
 ├── solver/                 the equilibrium problem
 │   ├── solve_point.m       solves one (TWS, TWA): tries a hull-borne and a foiling start
 │   ├── solve_Newton.m      Newton solver with finite-difference Jacobian and line search
-│   ├── calc_residuals_Newton.m   THE CORE: computes the 7 equilibrium equations
+│   ├── calc_residuals_Newton.m   computes the 7 equilibrium equations
 │   └── get_controls.m      maps the control variable s to sailor position and sail angle
 │
 ├── models/                 one file per physical component
@@ -120,7 +120,7 @@ vpp_agir/
 
 A boat sails at constant speed when the forces on it balance: the sail's driving force equals the total drag, the lift of the foils (plus buoyancy) equals the weight, and the heeling and pitching moments cancel. The VPP writes these balances as equations and solves them for the unknown state of the boat.
 
-A Moth has one complication: the **sailor is part of the control system**. They hike out and ease the sail to control heel, and move fore and aft to control pitch. The wand also changes the main foil flap with ride height. These control laws are written as extra equations, so the solver finds the sailor's position and the sail trim together with the boat speed.
+The **sailor is part of the control system**. They hike out and ease the sail to control heel, and move fore and aft to control pitch. The wand also changes the main foil flap with ride height. These control laws are written as extra equations, so the solver finds the sailor's position and the sail trim together with the boat speed.
 
 ### Call structure
 
@@ -258,7 +258,7 @@ wet when `Z > z_wl`. It includes the pitch: bow-up pitch lowers the stern, so th
 ### Units
 
 SI everywhere inside the code (m, s, kg, N, rad). Knots and degrees only appear at the input in `Main.m` and in
-printouts and plots. Put the unit in a comment next to every parameter, and keep it that way.
+printouts and plots.
 
 
 ## Parameters: describing the boat
@@ -376,8 +376,7 @@ There is no separate test suite. After a change:
 
 ## Known limitations and open work
 
-These are the things a next team can improve, roughly by priority. Details of the analyses behind them are in `CHANGELOG.md`.
-
+These are the things a next team can improve, roughly by priority.
 **Data**
 * **Main foil drag** comes from the NACA table of the rudder (`DATA_NACA2008.csv`) at an equivalent incidence, not from the E393 with flap. That is the warning printed every run. Export E393 polars with CD and save them as `data/foils/DATA_main_foil.csv` (columns `alpha, Re, CL, CD`), or better, add a flapped Cd grid. The foil drag is about 2× lower than Beaver's measurements.
 * **Flap range of the E393 table** ends at code flap −5° (least lift). At high speed the wand runs out of depowering flap (from ~14 m/s at 0° pitch). The workaround is `control.flap_depower_min`: the sailor trims bow down. Add polars down to code flap −10°.
@@ -397,12 +396,11 @@ These are the things a next team can improve, roughly by priority. Details of th
 
 Suggested order for a newcomer (each file has a header explaining inputs, outputs and units):
 
-1. `Main.m`: the overall flow (5 minutes).
-2. `CONVENTIONS.md`: axes and signs.
-3. `config/get_boat_params.m`: what the boat is.
-4. `solver/calc_residuals_Newton.m`: **the heart of the VPP.** Read it with the equation table above next to you.
-5. `solver/get_controls.m`, `solver/solve_point.m`, `solver/solve_Newton.m`: how the equations are solved.
-6. The models in `models/`, starting with `calc_sail.m` and `calc_main_foil.m`.
+1. `Main.m`: the overall flow.
+2. `config/get_boat_params.m`: what the boat is.
+3. `solver/calc_residuals_Newton.m`: **the heart of the VPP.** Read it with the equation table above next to you.
+4. `solver/get_controls.m`, `solver/solve_point.m`, `solver/solve_Newton.m`: how the equations are solved.
+5. The models in `models/`, starting with `calc_sail.m` and `calc_main_foil.m`.
 
 Background reading: Findlay & Turnock (2008) for the overall VPP approach; Beaver & Zseleczky (2009) for measured drag data; Eggert (2018) and Bögle (2010) for Moth force models and flight mechanics.
 
@@ -414,46 +412,9 @@ Members of the Ägir sailing team: work on a separate branch for each feature or
 
 ### Rules of thumb for this code
 * **SI units and radians inside the code.** Write the unit in a comment next to every new parameter: `% [m]`, `% [rad]`.
-* **Follow `CONVENTIONS.md`** for every sign. If you find a sign error, fix it and describe it in `CHANGELOG.md`.
-* **New parameters go in `get_boat_params.m`**, in the right sub-struct, never as magic numbers inside a model.
-* **Before a pull request:** run `Main` and look at the balance figures: the "Sum" lines must stay at zero.
-* **Write down what you changed and why** in `CHANGELOG.md` (newest at the top), especially anything that changes the results.
+* **Follow conventions for every sign. If you find a sign error, fix it.
+* **New parameters go in `get_boat_params.m`**, in the right sub-struct, never inside a model.
 
-### 1. Clone the repository
-You only need to do this once.
-```bash
-git clone https://github.com/agirsailing/vpp_agir.git
-cd vpp_agir
-```
-
-### 2. Create a feature branch
-Make sure your local `dev` branch is up to date, then create a branch with a short, descriptive name such as `feature/add-drag-model` or `fix/foil-lift-calculation`:
-```bash
-git switch dev
-git pull --ff-only
-git switch -c feature/add-drag-model
-```
-
-### 3. Make and commit your changes
-Review what you changed, stage it and commit with a clear message:
-```bash
-git status
-git diff
-git add models/calc_main_foil.m      # or: git add .
-git commit -m "Add E393 drag table for the main foil"
-```
-You can make several commits on the same branch.
-
-### 4. Push your branch
-```bash
-git push -u origin feature/add-drag-model
-```
-After the first push, `git push` is enough.
-
-### 5. Open a pull request
-On [GitHub](https://github.com/agirsailing/vpp_agir), open a pull request from your branch into `dev`. Describe what you changed and why, how you tested it, and anything reviewers should look at closely. Ask another team member to review before merging. If changes are requested, push them to the same branch and the pull request updates automatically.
-
----
 
 ## Glossary
 
